@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds & caches
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Uploads / local temp
+tmp/
+uploads/
+coverage/
+
+# Python VTO microservice & large model weights
+.venv/
+__pycache__/
+*.pyc
+vto-service/.venv/
+vto-service/weights/
+vto-service/fashn-vton-1.5/
+*.safetensors
+*.onnx
+*.zip

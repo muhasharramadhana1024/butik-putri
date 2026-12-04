@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bp-bg: #FAF5F2;
+  --bp-bg-soft: #FDF9F7;
+  --bp-surface: #FFFFFF;
+  --bp-border: #EFE5E0;
+  --bp-input-border: #E5D8D1;
+  --bp-text: #2E2522;
+  --bp-text-secondary: #4A3B35;
+  --bp-text-muted: #7B6D68;
+}
+
+.dark {
+  --bp-bg: #161211;
+  --bp-bg-soft: #1D1716;
+  --bp-surface: #231C1A;
+  --bp-border: #382D2A;
+  --bp-input-border: #463834;
+  --bp-text: #F5EDE8;
+  --bp-text-secondary: #DFD2CB;
+  --bp-text-muted: #B09F98;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bp-bg);
+    color: var(--bp-text);
+  }
+
+  body {
+    background-color: var(--bp-bg);
+    color: var(--bp-text);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-full bg-blush-400 px-6 py-3 text-sm font-medium text-white transition-all duration-200 hover:bg-blush-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-full border border-[#E7D8CE] bg-white px-6 py-3 text-sm font-medium text-[#2E2522] transition-all duration-200 hover:border-blush-400 hover:text-blush-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#382D2A] dark:bg-[#2B2320] dark:text-[#F5EDE8] dark:hover:border-blush-400 dark:hover:text-blush-200;
+}
+
+.card-boutique {
+  @apply rounded-2xl border border-[#EFE5E0] bg-white shadow-boutique transition-all duration-300 dark:border-[#382D2A] dark:bg-[#231C1A] dark:shadow-none;
+}
+
+.input-boutique {
+  @apply w-full rounded-xl border border-[#E5D8D1] bg-white px-4 py-2.5 text-sm text-[#2E2522] placeholder:text-[#7B6D68]/60 focus:border-blush-400 focus:outline-none focus:ring-2 focus:ring-blush-100 dark:border-[#463834] dark:bg-[#1D1716] dark:text-[#F5EDE8] dark:placeholder:text-[#B09F98]/60 dark:focus:ring-blush-500/20;
+}
+
+/* Global dark-mode semantic mappings for existing boutique palette classes */
+.dark .bg-white {
+  background-color: #231C1A;
+}
+.dark .bg-ivory-50 {
+  background-color: #1D1716;
+}
+.dark .bg-ivory-100 {
+  background-color: #161211;
+}
+.dark .bg-ivory-200 {
+  background-color: #2B2320;
+}
+.dark .bg-blush-50 {
+  background-color: rgba(232, 122, 144, 0.14);
+}
+.dark .bg-champagne-100 {
+  background-color: rgba(201, 168, 124, 0.16);
+}
+.dark .border-\[\#EFE5E0\],
+.dark .border-\[\#E5D8D1\],
+.dark .divide-\[\#EFE5E0\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #382D2A;
+}
+.dark .text-espresso-900 {
+  color: #F5EDE8;
+}
+.dark .text-espresso-700 {
+  color: #DFD2CB;
+}
+.dark .text-espresso-500 {
+  color: #B09F98;
+}
+.dark .text-champagne-700 {
+  color: #DEC9B2;
+}
+.dark .text-blush-600 {
+  color: #F3B8C6;
+}
