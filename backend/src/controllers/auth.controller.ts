@@ -5,25 +5,38 @@ import { sendSuccess } from '../utils/response.js';
 
 function setAuthCookies(res: Response, accessToken: string, refreshToken: string) {
   const isProd = env.NODE_ENV === 'production';
+  const sameSite: 'none' | 'lax' = isProd ? 'none' : 'lax';
   res.cookie('bp_access_token', accessToken, {
     httpOnly: true,
     secure: isProd,
-    sameSite: 'lax',
+    sameSite,
     maxAge: 15 * 60 * 1000,
     path: '/',
   });
   res.cookie('bp_refresh_token', refreshToken, {
     httpOnly: true,
     secure: isProd,
-    sameSite: 'lax',
+    sameSite,
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/',
   });
 }
 
 function clearAuthCookies(res: Response) {
-  res.clearCookie('bp_access_token', { path: '/' });
-  res.clearCookie('bp_refresh_token', { path: '/' });
+  const isProd = env.NODE_ENV === 'production';
+  const sameSite: 'none' | 'lax' = isProd ? 'none' : 'lax';
+  res.clearCookie('bp_access_token', {
+    httpOnly: true,
+    secure: isProd,
+    sameSite,
+    path: '/',
+  });
+  res.clearCookie('bp_refresh_token', {
+    httpOnly: true,
+    secure: isProd,
+    sameSite,
+    path: '/',
+  });
 }
 
 export async function register(req: Request, res: Response, next: NextFunction) {
