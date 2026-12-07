@@ -18,6 +18,18 @@ A full-stack e-commerce platform for **BUTIK PUTRI**, featuring a curated modest
 
 ---
 
+## Core Features
+
+- **Modest Women's Fashion Catalog:** 4 curated categories (*Kemeja Wanita*, *Tunik & Blus Sopan*, *Gamis & Maxi Dress*, *Outer & Blazer Panjang*) with studio hanger catalog images in `frontend/public/images/products/`.
+- **3-Mode Virtual Try-On (`VirtualTryOnModal`):**
+  1. **Upload Photo:** Upload JPG/JPEG/PNG (up to 7 MB) and generate an AI try-on result via `yisol/IDM-VTON`.
+  2. **Camera Photo:** Capture a still photo directly from the browser webcam (`getUserMedia`) for AI try-on.
+  3. **Real-Time AR:** 100% free client-side live garment overlay using `@mediapipe/tasks-vision` Pose Landmarker + HTML5 Canvas with **Capture Snapshot**.
+- **Midtrans Snap Checkout & Webhook:** Creates Snap payment tokens, opens the Midtrans Snap popup, and verifies SHA-512 webhook notifications before moving orders from `PENDING_PAYMENT` to `PROCESSING`.
+- **Dual Auth & Storefront Experience:** Email/Password + Google Sign-In, Dark/Light theme switcher, Indonesian/English (`id`/`en`) i18n, Cart, Wishlist, Vouchers, Customer & Admin Dashboards, and WhatsApp Concierge.
+
+---
+
 ## Project Structure
 
 ```
