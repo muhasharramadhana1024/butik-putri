@@ -12,6 +12,7 @@ import {
   Trash2,
   Check,
   ShieldAlert,
+  Video,
 } from 'lucide-react';
 import { ApiResponse, apiFetch } from '@/lib/api';
 import { Product } from '@/types';
@@ -40,14 +41,20 @@ export function VirtualTryOnModal({
 }: VirtualTryOnModalProps) {
   const { t } = useLanguage();
 
-  const [mode, setMode] = useState<'upload' | 'camera'>('upload');
+  const [mode, setMode] = useState<'upload' | 'camera' | 'realtime'>('upload');
   const [personFile, setPersonFile] = useState<File | null>(null);
   const [personPreviewUrl, setPersonPreviewUrl] = useState<string | null>(null);
 
-  // Camera state
+  // Camera state (Still Capture + Real-Time AR)
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const arCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const poseRef = useRef<{ detectForVideo: (v: HTMLVideoElement, ts: number) => { landmarks?: Array<Array<{ x: number; y: number }>> }; close: () => void } | null>(null);
+
   const [cameraActive, setCameraActive] = useState(false);
+  const [arActive, setArActive] = useState(false);
+  const [arLoading, setArLoading] = useState(false);
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [capturedPreviewUrl, setCapturedPreviewUrl] = useState<string | null>(null);
 
@@ -56,7 +63,23 @@ export function VirtualTryOnModal({
   const [result, setResult] = useState<VtoResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const productImage =
+    product.images?.[0]?.imageUrl ||
+    'https://images.unsplash.com/photo-1551163943-3f6a855d1153?auto=format&fit=crop&w=600&q=80';
+
   const stopCamera = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (poseRef.current) {
+      try {
+        poseRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+      poseRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -65,6 +88,8 @@ export function VirtualTryOnModal({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    setArActive(false);
+    setArLoading(false);
   }, []);
 
   useEffect(() => {
@@ -76,7 +101,6 @@ export function VirtualTryOnModal({
     };
   }, [isOpen, stopCamera]);
 
-  // Revoke object URLs on change/unmount
   useEffect(() => {
     return () => {
       if (personPreviewUrl) URL.revokeObjectURL(personPreviewUrl);
@@ -157,6 +181,142 @@ export function VirtualTryOnModal({
     }
   };
 
+  const startRealtimeAr = async () => {
+    setError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      setError(t('vto.cameraUnsupported'));
+      return;
+    }
+
+    setArLoading(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setArActive(true);
+
+      const { FilesetResolver, PoseLandmarker } = await import(
+        '@mediapipe/tasks-vision'
+      );
+      const vision = await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+      let landmarker;
+      try {
+        landmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+            delegate: 'GPU',
+          },
+          runningMode: 'VIDEO',
+          numPoses: 1,
+        });
+      } catch {
+        landmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+            delegate: 'CPU',
+          },
+          runningMode: 'VIDEO',
+          numPoses: 1,
+        });
+      }
+      poseRef.current = landmarker;
+
+      const garmentImg = new Image();
+      garmentImg.crossOrigin = 'anonymous';
+      garmentImg.src = productImage;
+
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      setArLoading(false);
+
+      let lastTs = -1;
+      const renderFrame = () => {
+        const video = videoRef.current;
+        const canvas = arCanvasRef.current;
+        if (!video || !canvas || !streamRef.current) return;
+
+        if (video.readyState >= 2) {
+          if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+            canvas.width = video.videoWidth || 640;
+            canvas.height = video.videoHeight || 480;
+          }
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            // Draw mirrored video frame
+            ctx.save();
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
+
+            const now = performance.now();
+            if (poseRef.current && now !== lastTs) {
+              lastTs = now;
+              const poseRes = poseRef.current.detectForVideo(video, now);
+              const lm = poseRes.landmarks?.[0];
+              if (lm && lm[11] && lm[12] && garmentImg.complete && garmentImg.naturalWidth > 0) {
+                // Mirror X coordinates to match mirrored video
+                const ls = { x: (1 - lm[11].x) * canvas.width, y: lm[11].y * canvas.height };
+                const rs = { x: (1 - lm[12].x) * canvas.width, y: lm[12].y * canvas.height };
+                const lh = lm[23] ? { x: (1 - lm[23].x) * canvas.width, y: lm[23].y * canvas.height } : null;
+                const rh = lm[24] ? { x: (1 - lm[24].x) * canvas.width, y: lm[24].y * canvas.height } : null;
+
+                const shoulderDist = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+                const centerX = (ls.x + rs.x) / 2;
+                const centerY = (ls.y + rs.y) / 2;
+                const leftPoint = ls.x <= rs.x ? ls : rs;
+                const rightPoint = ls.x <= rs.x ? rs : ls;
+                const angle = Math.atan2(rightPoint.y - leftPoint.y, rightPoint.x - leftPoint.x);
+
+                const torsoHeight =
+                  lh && rh
+                    ? Math.hypot(centerX - (lh.x + rh.x) / 2, centerY - (lh.y + rh.y) / 2) * 1.25
+                    : shoulderDist * 1.65;
+                const overlayW = shoulderDist * 1.55;
+                const overlayH = Math.max(torsoHeight, overlayW * 1.15);
+
+                ctx.save();
+                ctx.translate(centerX, centerY + overlayH * 0.42);
+                ctx.rotate(angle);
+                ctx.globalAlpha = 0.88;
+                ctx.drawImage(garmentImg, -overlayW / 2, -overlayH / 2, overlayW, overlayH);
+                ctx.restore();
+              }
+            }
+          }
+        }
+        rafRef.current = requestAnimationFrame(renderFrame);
+      };
+
+      rafRef.current = requestAnimationFrame(renderFrame);
+    } catch {
+      stopCamera();
+      setError(t('vto.cameraDenied'));
+    }
+  };
+
+  const captureArSnapshot = () => {
+    const canvas = arCanvasRef.current;
+    if (!canvas) return;
+    setResult({
+      generatedImageUrl: canvas.toDataURL('image/png'),
+      mimeType: 'image/png',
+      model: 'mediapipe-ar-overlay',
+    });
+  };
+
   const captureStillPhoto = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -227,10 +387,6 @@ export function VirtualTryOnModal({
 
   if (!isOpen) return null;
 
-  const productImage =
-    product.images?.[0]?.imageUrl ||
-    'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80';
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
@@ -269,9 +425,8 @@ export function VirtualTryOnModal({
         )}
 
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Selected Garment & Photo Input */}
+          {/* Left: Selected Garment & Photo/AR Input */}
           <div className="lg:col-span-6 space-y-5">
-            {/* Selected Product Info */}
             <div className="flex items-center gap-3.5 rounded-2xl border border-[#EFE5E0] bg-ivory-50 p-3.5 dark:border-[#382D2A] dark:bg-[#1D1716]">
               <img
                 src={productImage}
@@ -291,8 +446,8 @@ export function VirtualTryOnModal({
               </div>
             </div>
 
-            {/* Mode Switcher */}
-            <div className="grid grid-cols-2 gap-2 rounded-full border border-[#EFE5E0] bg-ivory-50 p-1 text-xs font-medium dark:border-[#382D2A] dark:bg-[#1D1716]">
+            {/* 3-Mode Switcher: Upload | Camera Photo | Real-Time AR */}
+            <div className="grid grid-cols-3 gap-1.5 rounded-full border border-[#EFE5E0] bg-ivory-50 p-1 text-[11px] font-medium dark:border-[#382D2A] dark:bg-[#1D1716]">
               <button
                 type="button"
                 onClick={() => {
@@ -300,34 +455,99 @@ export function VirtualTryOnModal({
                   setMode('upload');
                   setError(null);
                 }}
-                className={`inline-flex items-center justify-center gap-2 rounded-full py-2 transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2 transition-colors ${
                   mode === 'upload'
                     ? 'bg-blush-400 text-white'
                     : 'text-espresso-700 hover:text-blush-500'
                 }`}
               >
                 <Upload className="h-3.5 w-3.5" />
-                {t('vto.uploadTab')}
+                <span className="truncate">{t('vto.uploadTab')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  stopCamera();
                   setMode('camera');
                   setError(null);
                 }}
-                className={`inline-flex items-center justify-center gap-2 rounded-full py-2 transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2 transition-colors ${
                   mode === 'camera'
                     ? 'bg-blush-400 text-white'
                     : 'text-espresso-700 hover:text-blush-500'
                 }`}
               >
                 <Camera className="h-3.5 w-3.5" />
-                {t('vto.cameraTab')}
+                <span className="truncate">{t('vto.cameraTab')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  clearSelectedPhoto();
+                  setMode('realtime');
+                  setError(null);
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2 transition-colors ${
+                  mode === 'realtime'
+                    ? 'bg-blush-400 text-white'
+                    : 'text-espresso-700 hover:text-blush-500'
+                }`}
+              >
+                <Video className="h-3.5 w-3.5" />
+                <span className="truncate">{t('vto.realtimeTab')}</span>
               </button>
             </div>
 
-            {/* Person Photo Preview OR Input Controls */}
-            {personPreviewUrl ? (
+            {mode === 'realtime' ? (
+              <div className="space-y-3 rounded-2xl border border-[#EFE5E0] bg-ivory-50 p-4 text-center dark:border-[#382D2A] dark:bg-[#1D1716]">
+                <p className="text-xs text-espresso-500">{t('vto.realtimeHint')}</p>
+                <video ref={videoRef} className="hidden" playsInline muted />
+                {arActive ? (
+                  <>
+                    <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-black relative">
+                      <canvas ref={arCanvasRef} className="h-full w-full object-contain" />
+                      {arLoading && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 text-white text-xs">
+                          <Loader2 className="h-6 w-6 animate-spin" />
+                          <span>{t('vto.loadingAr')}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={captureArSnapshot}
+                        disabled={arLoading}
+                        className="btn-primary px-4 py-2 text-xs"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        {t('vto.snapshotBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopCamera}
+                        className="btn-secondary px-4 py-2 text-xs"
+                      >
+                        {t('vto.stopRealtime')}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="py-8 space-y-3">
+                    <Video className="mx-auto h-9 w-9 text-blush-400" />
+                    <button
+                      type="button"
+                      onClick={startRealtimeAr}
+                      className="btn-primary px-5 py-2.5 text-xs"
+                    >
+                      <Video className="h-4 w-4" />
+                      {t('vto.startRealtime')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : personPreviewUrl ? (
               <div className="space-y-3">
                 <div className="aspect-[3/4] max-h-80 w-full overflow-hidden rounded-2xl border border-[#EFE5E0] bg-ivory-100">
                   <img
@@ -449,41 +669,44 @@ export function VirtualTryOnModal({
               </div>
             )}
 
-            {/* Consent & Disclaimer */}
-            <div className="space-y-2.5 text-xs">
-              <label className="flex items-start gap-2.5 cursor-pointer text-espresso-700">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(e) => setConsent(e.target.checked)}
-                  className="mt-0.5 accent-blush-500"
-                />
-                <span>{t('vto.consentLabel')}</span>
-              </label>
-              <div className="flex items-start gap-2 rounded-xl border border-champagne-300 bg-champagne-100/40 p-3 text-[11px] text-espresso-600 dark:border-[#463834]">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-champagne-700 mt-0.5" />
-                <span>{t('vto.disclaimer')}</span>
-              </div>
-            </div>
+            {mode !== 'realtime' && (
+              <>
+                <div className="space-y-2.5 text-xs">
+                  <label className="flex items-start gap-2.5 cursor-pointer text-espresso-700">
+                    <input
+                      type="checkbox"
+                      checked={consent}
+                      onChange={(e) => setConsent(e.target.checked)}
+                      className="mt-0.5 accent-blush-500"
+                    />
+                    <span>{t('vto.consentLabel')}</span>
+                  </label>
+                  <div className="flex items-start gap-2 rounded-xl border border-champagne-300 bg-champagne-100/40 p-3 text-[11px] text-espresso-600 dark:border-[#463834]">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-champagne-700 mt-0.5" />
+                    <span>{t('vto.disclaimer')}</span>
+                  </div>
+                </div>
 
-            <button
-              type="button"
-              disabled={!personFile || !consent || generating}
-              onClick={handleGenerate}
-              className="btn-primary w-full"
-            >
-              {generating ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {t('vto.generating')}
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  {t('vto.generateBtn')}
-                </>
-              )}
-            </button>
+                <button
+                  type="button"
+                  disabled={!personFile || !consent || generating}
+                  onClick={handleGenerate}
+                  className="btn-primary w-full"
+                >
+                  {generating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('vto.generating')}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      {t('vto.generateBtn')}
+                    </>
+                  )}
+                </button>
+              </>
+            )}
           </div>
 
           {/* Right: Generated Result */}
@@ -510,21 +733,25 @@ export function VirtualTryOnModal({
                     />
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleGenerate}
-                      className="btn-secondary px-4 py-2 text-xs"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      {t('vto.retryBtn')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={clearSelectedPhoto}
-                      className="btn-secondary px-4 py-2 text-xs"
-                    >
-                      {t('vto.changePhotoBtn')}
-                    </button>
+                    {mode !== 'realtime' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleGenerate}
+                          className="btn-secondary px-4 py-2 text-xs"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          {t('vto.retryBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearSelectedPhoto}
+                          className="btn-secondary px-4 py-2 text-xs"
+                        >
+                          {t('vto.changePhotoBtn')}
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => setResult(null)}

@@ -31,6 +31,17 @@ const envSchema = z.object({
   GOOGLE_CLOUD_LOCATION: z.string().optional().default('global'),
   GEMINI_VTO_MODEL: z.string().default('gemini-3.1-flash-image'),
   FASHN_VTO_URL: z.string().url().default('http://127.0.0.1:8001'),
+  OPENROUTER_API_KEY: z.string().optional().default(''),
+  OPENROUTER_VTO_MODEL: z.string().default('google/gemini-2.5-flash-image'),
+  HF_VTO_SPACE: z.string().default('yisol/IDM-VTON'),
+  HF_TOKEN: z.string().optional().default(''),
+  MIDTRANS_IS_PRODUCTION: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((v) => v === 'true'),
+  MIDTRANS_SERVER_KEY: z.string().optional().default(''),
+  MIDTRANS_CLIENT_KEY: z.string().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);

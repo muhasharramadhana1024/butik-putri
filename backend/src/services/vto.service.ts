@@ -1,27 +1,45 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Client, handle_file } from '@gradio/client';
 import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
 import { AppError, BadRequestError, NotFoundError } from '../utils/errors.js';
 
 export type FashnCategory = 'tops' | 'bottoms' | 'one-pieces';
 
-function inferFashnCategory(categorySlug?: string | null): FashnCategory {
-  const slug = (categorySlug || '').toLowerCase();
-  if (slug.includes('dress') || slug.includes('kebaya') || slug.includes('jumpsuit')) {
-    return 'one-pieces';
-  }
-  if (slug.includes('skirt') || slug.includes('trouser') || slug.includes('pant')) {
-    return 'bottoms';
-  }
-  return 'tops';
+function mimeTypeFromExtension(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  return 'image/jpeg';
 }
 
-async function fetchProductImageBuffer(imageUrl: string): Promise<{
+async function fetchImageBuffer(imageUrl: string): Promise<{
   buffer: Buffer;
   mimeType: string;
 }> {
+  let targetUrl = imageUrl;
+
+  if (imageUrl.startsWith('/')) {
+    const publicDir = path.resolve(process.cwd(), '../frontend/public');
+    const localPath = path.resolve(publicDir, imageUrl.replace(/^\/+/, ''));
+    if (localPath.startsWith(publicDir + path.sep)) {
+      try {
+        const buffer = await fs.readFile(localPath);
+        return {
+          buffer,
+          mimeType: mimeTypeFromExtension(localPath),
+        };
+      } catch {
+        // Fall back to fetching from FRONTEND_URL if not found on local disk.
+      }
+    }
+    targetUrl = `${env.FRONTEND_URL.replace(/\/+$/, '')}${imageUrl}`;
+  }
+
   let response: Response;
   try {
-    response = await fetch(imageUrl, {
+    response = await fetch(targetUrl, {
       signal: AbortSignal.timeout(15000),
     });
   } catch {
@@ -40,7 +58,8 @@ async function fetchProductImageBuffer(imageUrl: string): Promise<{
     );
   }
 
-  const contentType = response.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg';
+  const contentType =
+    response.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg';
   if (!contentType.startsWith('image/')) {
     throw new AppError(
       'Selected product asset is not a valid image.',
@@ -51,7 +70,11 @@ async function fetchProductImageBuffer(imageUrl: string): Promise<{
 
   const arrayBuffer = await response.arrayBuffer();
   if (arrayBuffer.byteLength > 10 * 1024 * 1024) {
-    throw new AppError('Product image is too large for processing.', 400, 'PRODUCT_IMAGE_TOO_LARGE');
+    throw new AppError(
+      'Product image is too large for processing.',
+      400,
+      'PRODUCT_IMAGE_TOO_LARGE'
+    );
   }
 
   return {
@@ -71,7 +94,6 @@ export interface GenerateVtoResult {
   generatedImageUrl: string;
   mimeType: string;
   model: string;
-  category: FashnCategory;
   product: {
     id: string;
     name: string;
@@ -90,7 +112,6 @@ export async function generateVirtualTryOn(
       isVisible: true,
     },
     include: {
-      category: { select: { slug: true } },
       images: {
         orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
         take: 1,
@@ -104,66 +125,90 @@ export async function generateVirtualTryOn(
 
   const primaryImage = product.images[0]?.imageUrl;
   if (!primaryImage) {
-    throw new BadRequestError('Selected product does not have an image available for try-on');
+    throw new BadRequestError(
+      'Selected product does not have an image available for try-on'
+    );
   }
 
-  const garment = await fetchProductImageBuffer(primaryImage);
-  const fashnCategory = input.category ?? inferFashnCategory(product.category?.slug);
+  const garment = await fetchImageBuffer(primaryImage);
+  const personBlob = new Blob([new Uint8Array(input.personImageBuffer)], {
+    type: input.personMimeType,
+  });
+  const garmentBlob = new Blob([new Uint8Array(garment.buffer)], {
+    type: garment.mimeType,
+  });
 
-  const form = new FormData();
-  form.append(
-    'person_image',
-    new Blob([new Uint8Array(input.personImageBuffer)], { type: input.personMimeType }),
-    'person.jpg'
-  );
-  form.append(
-    'garment_image',
-    new Blob([new Uint8Array(garment.buffer)], { type: garment.mimeType }),
-    'garment.jpg'
-  );
-  form.append('category', fashnCategory);
-
-  let vtoResponse: Response;
+  let prediction: { data?: unknown[] };
   try {
-    vtoResponse = await fetch(`${env.FASHN_VTO_URL}/generate`, {
-      method: 'POST',
-      body: form,
-      signal: AbortSignal.timeout(120000),
-    });
+    const client = await Client.connect(
+      env.HF_VTO_SPACE,
+      env.HF_TOKEN ? { token: env.HF_TOKEN as `hf_${string}` } : undefined
+    );
+
+    prediction = (await Promise.race([
+      client.predict('/tryon', {
+        dict: {
+          background: handle_file(personBlob),
+          layers: [],
+          composite: null,
+        },
+        garm_img: handle_file(garmentBlob),
+        garment_des: `${product.name} modest women's fashion garment`,
+        is_checked: true,
+        is_checked_crop: false,
+        denoise_steps: 30,
+        seed: 42,
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('VTO generation timeout')), 90000)
+      ),
+    ])) as { data?: unknown[] };
   } catch (err) {
     const msg = String((err as Error)?.message || '').toLowerCase();
     if (msg.includes('timeout') || msg.includes('aborted')) {
       throw new AppError(
-        'Virtual Try-On processing timed out. Please try again.',
+        'Virtual Try-On queue timed out. Please try again in a moment.',
         504,
         'VTO_TIMEOUT'
       );
     }
+    if (msg.includes('quota') || msg.includes('zerogpu') || msg.includes('exceeded')) {
+      throw new AppError(
+        'Free Hugging Face GPU daily quota reached. Please try again later or set HF_TOKEN.',
+        429,
+        'VTO_QUOTA_EXCEEDED'
+      );
+    }
     throw new AppError(
-      'FASHN VTON v1.5 local service is not running. Please start vto-service on port 8001.',
-      503,
-      'VTO_SERVICE_UNAVAILABLE'
-    );
-  }
-
-  if (!vtoResponse.ok) {
-    const errJson = await vtoResponse.json().catch(() => ({}));
-    throw new AppError(
-      (errJson as { detail?: string }).detail ||
-        'FASHN VTON image generation failed. Please try a clearer photo.',
+      'Virtual Try-On service is temporarily busy. Please try again.',
       502,
       'VTO_GENERATION_FAILED'
     );
   }
 
-  const outMime = vtoResponse.headers.get('content-type')?.split(';')[0].trim() || 'image/png';
-  const outBuffer = Buffer.from(await vtoResponse.arrayBuffer());
+  const firstOutput = prediction.data?.[0] as
+    | string
+    | { url?: string; path?: string }
+    | undefined;
+  const outputUrl =
+    typeof firstOutput === 'string' ? firstOutput : firstOutput?.url;
+
+  if (!outputUrl) {
+    throw new AppError(
+      'The AI model did not return a generated image. Please try another photo.',
+      502,
+      'VTO_GENERATION_FAILED'
+    );
+  }
+
+  // Fetch the temporary Gradio output image into memory and return as data URL
+  const outImg = await fetchImageBuffer(outputUrl);
+  const dataUrl = `data:${outImg.mimeType};base64,${outImg.buffer.toString('base64')}`;
 
   return {
-    generatedImageUrl: `data:${outMime};base64,${outBuffer.toString('base64')}`,
-    mimeType: outMime,
-    model: 'fashn-vton-1.5',
-    category: fashnCategory,
+    generatedImageUrl: dataUrl,
+    mimeType: outImg.mimeType,
+    model: env.HF_VTO_SPACE,
     product: {
       id: product.id,
       name: product.name,

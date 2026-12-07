@@ -2,17 +2,18 @@
 
 import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   CreditCard,
   QrCode,
   Wallet,
   Building2,
+  ShieldCheck,
   ShieldAlert,
-  Clock,
   Lock,
   MessageCircle,
   ArrowLeft,
+  Loader2,
 } from 'lucide-react';
 import { ApiResponse, PaginatedResponse, apiFetch } from '@/lib/api';
 import { Order } from '@/types';
@@ -20,22 +21,70 @@ import { buildWhatsAppUrl, formatDateTime, formatIDR } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 
-const upcomingMethods = [
-  { name: 'Virtual Account', icon: Building2 },
+declare global {
+  interface Window {
+    snap?: {
+      pay: (
+        token: string,
+        callbacks?: {
+          onSuccess?: () => void;
+          onPending?: () => void;
+          onError?: () => void;
+          onClose?: () => void;
+        }
+      ) => void;
+    };
+  }
+}
+
+interface PaymentConfig {
+  enabled: boolean;
+  provider: string;
+  clientKey: string | null;
+  isProduction: boolean;
+}
+
+const paymentMethods = [
+  { name: 'Virtual Account (BCA, BNI, BRI, Mandiri)', icon: Building2 },
   { name: 'QRIS', icon: QrCode },
-  { name: 'E-Wallets', icon: Wallet },
+  { name: 'GoPay / ShopeePay / OVO', icon: Wallet },
   { name: 'Credit & Debit Cards', icon: CreditCard },
 ];
 
 function PaymentContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const orderId = searchParams.get('orderId');
   const { user, settings } = useAuth();
   const { t } = useLanguage();
 
+  const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
   const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<ApiResponse<PaymentConfig>>('/payments/config')
+      .then((res) => {
+        setConfig(res.data);
+        if (res.data.enabled && res.data.clientKey) {
+          const scriptId = 'midtrans-snap-script';
+          if (!document.getElementById(scriptId)) {
+            const script = document.createElement('script');
+            script.id = scriptId;
+            script.src = res.data.isProduction
+              ? 'https://app.midtrans.com/snap/snap.js'
+              : 'https://app.sandbox.midtrans.com/snap/snap.js';
+            script.setAttribute('data-client-key', res.data.clientKey);
+            script.async = true;
+            document.body.appendChild(script);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -60,6 +109,46 @@ function PaymentContent() {
     load();
   }, [user, orderId]);
 
+  const handlePayWithMidtrans = async () => {
+    if (!order) return;
+    setError(null);
+    setPaying(true);
+
+    try {
+      const res = await apiFetch<
+        ApiResponse<{
+          snapToken: string;
+          redirectUrl: string;
+        }>
+      >('/payments/midtrans/snap', {
+        method: 'POST',
+        body: JSON.stringify({ orderId: order.id }),
+      });
+
+      if (window.snap) {
+        window.snap.pay(res.data.snapToken, {
+          onSuccess: () => {
+            router.push(`/dashboard/orders/${order.id}`);
+          },
+          onPending: () => {
+            router.push(`/dashboard/orders/${order.id}`);
+          },
+          onError: () => {
+            setError('Payment could not be completed. Please try again.');
+          },
+          onClose: () => {
+            setPaying(false);
+          },
+        });
+      } else if (res.data.redirectUrl) {
+        window.location.href = res.data.redirectUrl;
+      }
+    } catch (err) {
+      setError((err as Error).message || 'Failed to initiate Midtrans payment.');
+      setPaying(false);
+    }
+  };
+
   const whatsapp =
     settings?.whatsappNumber || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '6281234567890';
   const waUrl = buildWhatsAppUrl(
@@ -69,12 +158,14 @@ function PaymentContent() {
       : 'Halo BUTIK PUTRI, saya ingin bertanya mengenai metode pembayaran.'
   );
 
+  const gatewayReady = Boolean(config?.enabled);
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-champagne-300 bg-champagne-100/70 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-widest text-champagne-700">
-            <Clock className="h-3.5 w-3.5" />
+            <ShieldCheck className="h-3.5 w-3.5 text-blush-400" />
             {t('payment.badge')}
           </span>
           <h1 className="mt-2 font-serif text-3xl font-semibold text-espresso-900 sm:text-4xl">
@@ -89,13 +180,25 @@ function PaymentContent() {
         </Link>
       </div>
 
+      {error && (
+        <div className="rounded-xl border border-blush-200 bg-blush-50 px-4 py-3 text-xs text-blush-600">
+          {error}
+        </div>
+      )}
+
       <div className="rounded-2xl border border-champagne-300 bg-gradient-to-r from-champagne-100/60 via-white to-blush-50/60 p-5 flex items-start gap-3.5 dark:border-[#463834] dark:from-[#2B2320] dark:via-[#231C1A] dark:to-[#281B1E]">
-        <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-champagne-700" />
+        {gatewayReady ? (
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+        ) : (
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-champagne-700" />
+        )}
         <div className="space-y-1 text-xs leading-relaxed text-espresso-700">
           <p className="font-semibold text-sm text-espresso-900">
-            {t('payment.noticeTitle')}
+            {gatewayReady ? t('payment.noticeTitle') : t('payment.notConfiguredTitle')}
           </p>
-          <p>{t('payment.noticeDesc')}</p>
+          <p>
+            {gatewayReady ? t('payment.noticeDesc') : t('payment.notConfiguredDesc')}
+          </p>
         </div>
       </div>
 
@@ -106,27 +209,27 @@ function PaymentContent() {
               <h2 className="font-serif text-xl font-semibold text-espresso-900">
                 {t('payment.upcomingTitle')}
               </h2>
-              <span className="inline-flex items-center gap-1 rounded-full bg-ivory-100 px-3 py-1 text-[11px] font-medium text-espresso-500">
-                <Lock className="h-3 w-3" />
-                {t('payment.inactive')}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium ${
+                  gatewayReady
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'bg-ivory-100 text-espresso-500'
+                }`}
+              >
+                {gatewayReady ? t('payment.active') : t('payment.inactive')}
               </span>
             </div>
 
             <div className="grid gap-3.5 sm:grid-cols-2">
-              {upcomingMethods.map((m) => {
+              {paymentMethods.map((m) => {
                 const Icon = m.icon;
                 return (
                   <div
                     key={m.name}
-                    className="rounded-2xl border border-dashed border-[#E5D8D1] bg-ivory-50/70 p-4 opacity-80 dark:border-[#463834] dark:bg-[#1D1716]"
+                    className="rounded-2xl border border-[#EFE5E0] bg-ivory-50/70 p-4 dark:border-[#382D2A] dark:bg-[#1D1716]"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-blush-400 border border-[#EFE5E0] dark:bg-[#231C1A] dark:border-[#382D2A]">
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-champagne-700 border border-[#EFE5E0] dark:bg-[#231C1A] dark:border-[#382D2A]">
-                        {t('payment.comingSoon')}
-                      </span>
+                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-blush-400 border border-[#EFE5E0] dark:bg-[#231C1A] dark:border-[#382D2A]">
+                      <Icon className="h-4 w-4" />
                     </div>
                     <h3 className="mt-3 font-serif text-base font-medium text-espresso-900">
                       {m.name}
@@ -136,14 +239,35 @@ function PaymentContent() {
               })}
             </div>
 
-            <button
-              type="button"
-              disabled
-              className="btn-primary w-full cursor-not-allowed opacity-50"
-            >
-              <Lock className="h-4 w-4" />
-              {t('payment.btnUnavailable')}
-            </button>
+            {gatewayReady ? (
+              <button
+                type="button"
+                disabled={!order || order.status !== 'PENDING_PAYMENT' || paying}
+                onClick={handlePayWithMidtrans}
+                className="btn-primary w-full"
+              >
+                {paying ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {t('payment.openingSnap')}
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="h-4 w-4" />
+                    {t('payment.payNow')}
+                  </>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="btn-primary w-full cursor-not-allowed opacity-50"
+              >
+                <Lock className="h-4 w-4" />
+                {t('payment.btnUnavailable')}
+              </button>
+            )}
           </div>
         </div>
 

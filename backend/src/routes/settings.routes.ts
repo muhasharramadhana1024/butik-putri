@@ -6,6 +6,7 @@ import { authenticate, requireRole } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { sendSuccess } from '../utils/response.js';
+import { isMidtransConfigured } from '../services/payment.service.js';
 
 const router = Router();
 
@@ -44,8 +45,8 @@ router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
       tiktokUrl: setting.tiktokUrl,
       storeAddress: setting.storeAddress,
       defaultReservationHours: setting.defaultReservationHours,
-      paymentGatewayEnabled: false, // Explicitly inactive until gateway is integrated
-      paymentGatewayProvider: setting.paymentGatewayProvider,
+      paymentGatewayEnabled: isMidtransConfigured(),
+      paymentGatewayProvider: setting.paymentGatewayProvider || 'midtrans',
     });
   } catch (err) {
     next(err);
@@ -64,7 +65,7 @@ router.patch(
         where: { id: setting.id },
         data: {
           ...req.body,
-          paymentGatewayEnabled: false, // Never auto-activate payment processing from settings
+          paymentGatewayEnabled: isMidtransConfigured(),
         },
       });
 

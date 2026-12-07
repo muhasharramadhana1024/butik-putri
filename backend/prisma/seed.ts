@@ -62,33 +62,43 @@ async function main() {
     });
   }
 
+  // Hide legacy non-modest / skirt seed categories & products if present
+  await prisma.category.updateMany({
+    where: { slug: { in: ['skirts-trousers', 'signature-dresses'] } },
+    data: { isVisible: false, deletedAt: new Date() },
+  });
+  await prisma.product.updateMany({
+    where: { slug: { in: ['amelia-silk-midi-dress', 'nadia-pleated-chiffon-skirt'] } },
+    data: { isVisible: false, deletedAt: new Date() },
+  });
+
   const categoriesData = [
     {
-      name: 'Signature Dresses',
-      slug: 'signature-dresses',
-      description: 'Graceful silhouettes crafted for effortless daytime and evening elegance.',
-      imageUrl: 'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=900&q=80',
+      name: 'Kemeja Wanita',
+      slug: 'kemeja-wanita',
+      description: 'Kemeja wanita lengan panjang berkerah rapi, berpotongan longgar, dan nyaman dipakai seharian.',
+      imageUrl: '/images/products/nadira-poplin-shirt.jpg',
       sortOrder: 1,
     },
     {
-      name: 'Blouses & Tops',
+      name: 'Tunik & Blus Sopan',
       slug: 'blouses-tops',
-      description: 'Soft breathable tailoring in silk-touch cotton, linen, and satin.',
-      imageUrl: 'https://images.unsplash.com/photo-1551163943-3f6a855d1153?auto=format&fit=crop&w=900&q=80',
+      description: 'Tunik panjang dan blus tertutup dengan bahan katun, linen, serta satin lembut yang adem.',
+      imageUrl: '/images/products/khadijah-pleated-blouse.jpg',
       sortOrder: 2,
     },
     {
-      name: 'Outerwear & Blazers',
-      slug: 'outerwear-blazers',
-      description: 'Refined layering pieces with feminine structure.',
-      imageUrl: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=900&q=80',
+      name: 'Gamis & Maxi Dress',
+      slug: 'gamis-maxi-dress',
+      description: 'Gamis dan maxi dress lengan panjang yang anggun, tertutup, dan tidak menerawang.',
+      imageUrl: '/images/products/aisyah-kaftan-dress.jpg',
       sortOrder: 3,
     },
     {
-      name: 'Skirts & Trousers',
-      slug: 'skirts-trousers',
-      description: 'Fluid high-waisted trousers and pleated midi skirts.',
-      imageUrl: 'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=900&q=80',
+      name: 'Outer & Blazer Panjang',
+      slug: 'outerwear-blazers',
+      description: 'Blazer dan kardigan panjang sopan untuk melengkapi gaya kerja maupun acara resmi.',
+      imageUrl: '/images/products/serena-tweed-blazer.jpg',
       sortOrder: 4,
     },
   ];
@@ -102,6 +112,8 @@ async function main() {
         description: cat.description,
         imageUrl: cat.imageUrl,
         sortOrder: cat.sortOrder,
+        isVisible: true,
+        deletedAt: null,
       },
       create: cat,
     });
@@ -110,43 +122,41 @@ async function main() {
 
   const productsData = [
     {
-      slug: 'amelia-silk-midi-dress',
-      categorySlug: 'signature-dresses',
-      name: 'Amelia Silk Midi Dress',
-      skuPrefix: 'BP-AMD',
+      slug: 'nadira-poplin-button-shirt',
+      categorySlug: 'kemeja-wanita',
+      name: 'Nadira Classic Poplin Shirt',
+      skuPrefix: 'BP-NPS',
       description:
-        'A luminous midi dress cut from soft satin-finish crepe with a gentle waist tie and flutter sleeves. Designed for garden soirées, bridal brunches, and refined everyday wear.',
-      regularPrice: 685000,
-      discountPrice: 595000,
+        'Kemeja wanita lengan panjang berbahan katun poplin premium yang lembut, tidak menerawang, berkerah klasik, dan berpotongan longgar menutup pinggul dengan rapi.',
+      regularPrice: 369000,
+      discountPrice: 329000,
       isFeatured: true,
       isNewArrival: true,
-      soldCount: 42,
+      soldCount: 47,
       images: [
-        'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=1000&q=80',
-        'https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?auto=format&fit=crop&w=1000&q=80',
+        '/images/products/nadira-poplin-shirt.jpg',
       ],
       variants: [
-        { size: 'S', color: 'Dusty Rose', colorHex: '#D98A9C', sku: 'BP-AMD-S-DRS', stock: 10 },
-        { size: 'M', color: 'Dusty Rose', colorHex: '#D98A9C', sku: 'BP-AMD-M-DRS', stock: 8 },
-        { size: 'L', color: 'Dusty Rose', colorHex: '#D98A9C', sku: 'BP-AMD-L-DRS', stock: 6 },
-        { size: 'S', color: 'Ivory Cream', colorHex: '#F3ECE4', sku: 'BP-AMD-S-IVR', stock: 7 },
-        { size: 'M', color: 'Ivory Cream', colorHex: '#F3ECE4', sku: 'BP-AMD-M-IVR', stock: 9 },
+        { size: 'S', color: 'Crisp Ivory', colorHex: '#F7F3EE', sku: 'BP-NPS-S-IVR', stock: 12 },
+        { size: 'M', color: 'Crisp Ivory', colorHex: '#F7F3EE', sku: 'BP-NPS-M-IVR', stock: 15 },
+        { size: 'L', color: 'Soft Blush', colorHex: '#E8B8C2', sku: 'BP-NPS-L-BLS', stock: 10 },
+        { size: 'XL', color: 'Soft Blush', colorHex: '#E8B8C2', sku: 'BP-NPS-XL-BLS', stock: 8 },
       ],
     },
     {
       slug: 'clara-linen-wrap-blouse',
-      categorySlug: 'blouses-tops',
-      name: 'Clara Linen Wrap Blouse',
+      categorySlug: 'kemeja-wanita',
+      name: 'Clara Linen Long-Sleeve Shirt',
       skuPrefix: 'BP-CLB',
       description:
-        'Breathable European-blend linen blouse featuring a delicate wrap silhouette, pearlized buttons, and soft bishop cuffs.',
+        'Kemeja linen wanita lengan panjang bernapas dengan kancing mutiara penuh, kerah tertutup rapi, dan manset berkancing yang ramah wudhu.',
       regularPrice: 389000,
       discountPrice: null,
       isFeatured: true,
       isNewArrival: true,
       soldCount: 58,
       images: [
-        'https://images.unsplash.com/photo-1551163943-3f6a855d1153?auto=format&fit=crop&w=1000&q=80',
+        '/images/products/clara-linen-shirt.jpg',
       ],
       variants: [
         { size: 'S', color: 'Warm Ivory', colorHex: '#F5EFE8', sku: 'BP-CLB-S-IVR', stock: 12 },
@@ -155,19 +165,105 @@ async function main() {
       ],
     },
     {
+      slug: 'zahra-modest-satin-tunic',
+      categorySlug: 'blouses-tops',
+      name: 'Zahra Modest Satin Tunic',
+      skuPrefix: 'BP-ZST',
+      description:
+        'Tunik satin lengan panjang berpotongan longgar dan sopan dengan kerah mandarin tertutup, kancing tersembunyi, serta panjang menutup pinggul.',
+      regularPrice: 425000,
+      discountPrice: null,
+      isFeatured: true,
+      isNewArrival: true,
+      soldCount: 19,
+      images: [
+        '/images/products/zahra-satin-tunic.jpg',
+      ],
+      variants: [
+        { size: 'S', color: 'Pearl Ivory', colorHex: '#F5EFE8', sku: 'BP-ZST-S-IVR', stock: 10 },
+        { size: 'M', color: 'Pearl Ivory', colorHex: '#F5EFE8', sku: 'BP-ZST-M-IVR', stock: 12 },
+        { size: 'L', color: 'Dusty Rose', colorHex: '#D98A9C', sku: 'BP-ZST-L-DRS', stock: 9 },
+        { size: 'XL', color: 'Dusty Rose', colorHex: '#D98A9C', sku: 'BP-ZST-XL-DRS', stock: 7 },
+      ],
+    },
+    {
+      slug: 'khadijah-pleated-long-blouse',
+      categorySlug: 'blouses-tops',
+      name: 'Khadijah Pleated Long Blouse',
+      skuPrefix: 'BP-KPB',
+      description:
+        'Blus wanita tertutup dengan detail lipit vertikal halus, kerah tinggi yang sopan, dan lengan panjang berkancing yang nyaman untuk ke kantor.',
+      regularPrice: 395000,
+      discountPrice: null,
+      isFeatured: false,
+      isNewArrival: true,
+      soldCount: 24,
+      images: [
+        '/images/products/khadijah-pleated-blouse.jpg',
+      ],
+      variants: [
+        { size: 'S', color: 'Soft Mauve', colorHex: '#C79FA8', sku: 'BP-KPB-S-MUV', stock: 11 },
+        { size: 'M', color: 'Soft Mauve', colorHex: '#C79FA8', sku: 'BP-KPB-M-MUV', stock: 13 },
+        { size: 'L', color: 'Warm Taupe', colorHex: '#B6A297', sku: 'BP-KPB-L-TPE', stock: 9 },
+      ],
+    },
+    {
+      slug: 'safiya-embroidered-kurung-top',
+      categorySlug: 'blouses-tops',
+      name: 'Safiya Embroidered Kurung Top',
+      skuPrefix: 'BP-SKT',
+      description:
+        'Atasan kurung modern lengan panjang dengan bordir floral senada di bagian ujung lengan dan bawah baju, dilengkapi furing penuh agar tetap sopan.',
+      regularPrice: 475000,
+      discountPrice: null,
+      isFeatured: true,
+      isNewArrival: true,
+      soldCount: 16,
+      images: [
+        '/images/products/safiya-kurung-top.jpg',
+      ],
+      variants: [
+        { size: 'S', color: 'Ivory Lace', colorHex: '#F7F3EE', sku: 'BP-SKT-S-IVR', stock: 8 },
+        { size: 'M', color: 'Ivory Lace', colorHex: '#F7F3EE', sku: 'BP-SKT-M-IVR', stock: 10 },
+        { size: 'L', color: 'Rosewood', colorHex: '#B86E7D', sku: 'BP-SKT-L-RSW', stock: 6 },
+      ],
+    },
+    {
+      slug: 'aisyah-flowing-kaftan-maxi-dress',
+      categorySlug: 'gamis-maxi-dress',
+      name: 'Aisyah Flowing Kaftan Maxi Dress',
+      skuPrefix: 'BP-AKM',
+      description:
+        'Gamis kaftan panjang dengan lengan lebar yang sopan, kerah bulat tertutup, serta aksen list champagne lembut untuk acara resmi maupun hari raya.',
+      regularPrice: 745000,
+      discountPrice: 665000,
+      isFeatured: true,
+      isNewArrival: true,
+      soldCount: 34,
+      images: [
+        '/images/products/aisyah-kaftan-dress.jpg',
+      ],
+      variants: [
+        { size: 'S', color: 'Champagne Cream', colorHex: '#EFE4D6', sku: 'BP-AKM-S-CHM', stock: 8 },
+        { size: 'M', color: 'Champagne Cream', colorHex: '#EFE4D6', sku: 'BP-AKM-M-CHM', stock: 10 },
+        { size: 'L', color: 'Sage Olive', colorHex: '#9BA892', sku: 'BP-AKM-L-SAG', stock: 8 },
+        { size: 'XL', color: 'Sage Olive', colorHex: '#9BA892', sku: 'BP-AKM-XL-SAG', stock: 6 },
+      ],
+    },
+    {
       slug: 'serena-tailored-tweed-blazer',
       categorySlug: 'outerwear-blazers',
       name: 'Serena Tailored Tweed Blazer',
       skuPrefix: 'BP-STB',
       description:
-        'Structured yet weightless tweed blazer finished with champagne-gold buttons and a silky full lining.',
+        'Blazer tweed lengan panjang dengan kancing emas champagne dan furing sutra penuh, ideal dipadukan dengan kemeja maupun tunik kerja.',
       regularPrice: 890000,
       discountPrice: 790000,
       isFeatured: true,
       isNewArrival: false,
       soldCount: 31,
       images: [
-        'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=1000&q=80',
+        '/images/products/serena-tweed-blazer.jpg',
       ],
       variants: [
         { size: 'S', color: 'Blush Pink', colorHex: '#E8B8C2', sku: 'BP-STB-S-BLS', stock: 5 },
@@ -176,30 +272,56 @@ async function main() {
       ],
     },
     {
-      slug: 'nadia-pleated-chiffon-skirt',
-      categorySlug: 'skirts-trousers',
-      name: 'Nadia Pleated Chiffon Skirt',
-      skuPrefix: 'BP-NPS',
+      slug: 'hana-longline-linen-cardigan',
+      categorySlug: 'outerwear-blazers',
+      name: 'Hana Longline Linen Cardigan',
+      skuPrefix: 'BP-HLC',
       description:
-        'Sunburst-pleated chiffon midi skirt with an elasticated comfort waistband and opaque satin lining.',
-      regularPrice: 445000,
-      discountPrice: null,
+        'Outer kardigan panjang selutut berbahan linen alami yang ringan dan jatuh rapi untuk melapisi kemeja atau blus sehari-hari.',
+      regularPrice: 520000,
+      discountPrice: 465000,
       isFeatured: false,
       isNewArrival: true,
-      soldCount: 27,
+      soldCount: 22,
       images: [
-        'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=1000&q=80',
+        '/images/products/hana-linen-cardigan.jpg',
       ],
       variants: [
-        { size: 'All Size', color: 'Champagne Taupe', colorHex: '#CBB8A9', sku: 'BP-NPS-ALL-CHP', stock: 15 },
-        { size: 'All Size', color: 'Charcoal Noir', colorHex: '#2E2522', sku: 'BP-NPS-ALL-BLK', stock: 11 },
+        { size: 'S', color: 'Oat Cream', colorHex: '#EAE0D5', sku: 'BP-HLC-S-OAT', stock: 9 },
+        { size: 'M', color: 'Oat Cream', colorHex: '#EAE0D5', sku: 'BP-HLC-M-OAT', stock: 11 },
+        { size: 'L', color: 'Charcoal', colorHex: '#2E2522', sku: 'BP-HLC-L-CHR', stock: 7 },
       ],
     },
   ];
 
   for (const prod of productsData) {
     const existing = await prisma.product.findUnique({ where: { slug: prod.slug } });
-    if (existing) continue;
+    if (existing) {
+      await prisma.product.update({
+        where: { id: existing.id },
+        data: {
+          categoryId: categories[prod.categorySlug],
+          name: prod.name,
+          description: prod.description,
+          regularPrice: prod.regularPrice,
+          discountPrice: prod.discountPrice,
+          isFeatured: prod.isFeatured,
+          isNewArrival: prod.isNewArrival,
+          isVisible: true,
+          deletedAt: null,
+        },
+      });
+      await prisma.productImage.deleteMany({ where: { productId: existing.id } });
+      await prisma.productImage.createMany({
+        data: prod.images.map((url, idx) => ({
+          productId: existing.id,
+          imageUrl: url,
+          sortOrder: idx,
+          isPrimary: idx === 0,
+        })),
+      });
+      continue;
+    }
 
     const created = await prisma.product.create({
       data: {
@@ -249,7 +371,7 @@ async function main() {
           newStock: v.stock,
           previousReserved: 0,
           newReserved: 0,
-          notes: 'Initial boutique catalog seed',
+          notes: 'Initial modest boutique catalog seed',
         },
       });
     }
@@ -273,7 +395,7 @@ async function main() {
     },
   });
 
-  console.log('Seeded BUTIK PUTRI categories, products, variants, and welcome voucher.');
+  console.log('Seeded BUTIK PUTRI modest women clothing catalog.');
 }
 
 main()

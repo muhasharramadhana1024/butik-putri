@@ -20,6 +20,7 @@ import settingsRoutes from './routes/settings.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import uploadRoutes from './routes/upload.routes.js';
 import vtoRoutes from './routes/vto.routes.js';
+import paymentRoutes from './routes/payment.routes.js';
 
 export function createApp() {
   const app = express();
@@ -78,6 +79,7 @@ export function createApp() {
   app.use('/api/admin', adminRoutes);
   app.use('/api/uploads', uploadRoutes);
   app.use('/api/vto', vtoRoutes);
+  app.use('/api/payments', paymentRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({

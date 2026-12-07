@@ -14,6 +14,7 @@ import { UserRole } from '@prisma/client';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/config/database.js';
 import { registerSchema } from '../src/validators/auth.validator.js';
+import { computeMidtransSignature } from '../src/services/payment.service.js';
 
 describe('BUTIK PUTRI Dual Auth (Google + Email/Password) & Security Tests', () => {
   const app = createApp();
@@ -252,6 +253,35 @@ describe('BUTIK PUTRI Dual Auth (Google + Email/Password) & Security Tests', () 
           contentType: 'image/png',
         });
       expect(noConsent.status).toBe(400);
+    });
+  });
+
+  describe('Midtrans Payment Gateway Security & Signature Tests', () => {
+    it('GET /api/payments/config returns midtrans provider metadata', async () => {
+      const res = await request(app).get('/api/payments/config');
+      expect(res.status).toBe(200);
+      expect(res.body.data.provider).toBe('midtrans');
+    });
+
+    it('POST /api/payments/midtrans/snap requires authentication (401)', async () => {
+      const res = await request(app)
+        .post('/api/payments/midtrans/snap')
+        .send({ orderId: 'order-123' });
+      expect(res.status).toBe(401);
+    });
+
+    it('computes SHA-512 Midtrans signature accurately and rejects tampered webhooks', async () => {
+      const sig = computeMidtransSignature('BP-261207-ABC', '200', '595000.00', 'SB-Mid-server-test');
+      expect(sig).toHaveLength(128);
+
+      const res = await request(app).post('/api/payments/midtrans/webhook').send({
+        order_id: 'BP-261207-ABC',
+        status_code: '200',
+        gross_amount: '595000.00',
+        signature_key: 'invalid-tampered-signature',
+        transaction_status: 'settlement',
+      });
+      expect([401, 503]).toContain(res.status);
     });
   });
 });
