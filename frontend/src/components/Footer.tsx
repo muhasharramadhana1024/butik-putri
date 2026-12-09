@@ -47,7 +47,7 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/virtual-try-on" className="hover:text-blush-500">
-                  {t('footer.vtoComingSoon')}
+                  {t('footer.virtualTryOn')}
                 </Link>
               </li>
               <li>
