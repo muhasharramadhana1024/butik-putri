@@ -55,8 +55,22 @@ export function VirtualTryOnModal({
   const [cameraActive, setCameraActive] = useState(false);
   const [arActive, setArActive] = useState(false);
   const [arLoading, setArLoading] = useState(false);
+  const [arScale, setArScale] = useState(1);
+  const [arWidth, setArWidth] = useState(1);
+  const [arOffsetY, setArOffsetY] = useState(0);
+  const [arOpacity, setArOpacity] = useState(0.95);
+  const arAdjustRef = useRef({ scale: 1, width: 1, offsetY: 0, opacity: 0.95 });
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [capturedPreviewUrl, setCapturedPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    arAdjustRef.current = {
+      scale: arScale,
+      width: arWidth,
+      offsetY: arOffsetY,
+      opacity: arOpacity,
+    };
+  }, [arScale, arWidth, arOffsetY, arOpacity]);
 
   const [consent, setConsent] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -233,7 +247,15 @@ export function VirtualTryOnModal({
 
       const garmentImg = new Image();
       garmentImg.crossOrigin = 'anonymous';
-      garmentImg.src = productImage;
+      const arTransparentSrc = productImage.startsWith('/images/products/')
+        ? productImage.replace(/\.(jpg|jpeg|png|webp)$/i, '-ar.png')
+        : productImage;
+      garmentImg.onerror = () => {
+        if (garmentImg.src !== productImage && !garmentImg.src.endsWith(productImage)) {
+          garmentImg.src = productImage;
+        }
+      };
+      garmentImg.src = arTransparentSrc;
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -280,17 +302,18 @@ export function VirtualTryOnModal({
                 const rightPoint = ls.x <= rs.x ? rs : ls;
                 const angle = Math.atan2(rightPoint.y - leftPoint.y, rightPoint.x - leftPoint.x);
 
+                const adj = arAdjustRef.current;
                 const torsoHeight =
                   lh && rh
                     ? Math.hypot(centerX - (lh.x + rh.x) / 2, centerY - (lh.y + rh.y) / 2) * 1.25
                     : shoulderDist * 1.65;
-                const overlayW = shoulderDist * 1.55;
-                const overlayH = Math.max(torsoHeight, overlayW * 1.15);
+                const overlayW = shoulderDist * 1.55 * adj.scale * adj.width;
+                const overlayH = Math.max(torsoHeight, shoulderDist * 1.55 * 1.15) * adj.scale;
 
                 ctx.save();
-                ctx.translate(centerX, centerY + overlayH * 0.42);
+                ctx.translate(centerX, centerY + overlayH * 0.42 + adj.offsetY);
                 ctx.rotate(angle);
-                ctx.globalAlpha = 0.88;
+                ctx.globalAlpha = adj.opacity;
                 ctx.drawImage(garmentImg, -overlayW / 2, -overlayH / 2, overlayW, overlayH);
                 ctx.restore();
               }
@@ -514,6 +537,68 @@ export function VirtualTryOnModal({
                         </div>
                       )}
                     </div>
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#EFE5E0] bg-white/80 p-3 text-left text-[11px] dark:border-[#382D2A] dark:bg-[#171211]">
+                      <label className="space-y-1">
+                        <div className="flex justify-between font-medium text-espresso-700 dark:text-ivory-200">
+                          <span>Ukuran</span>
+                          <span>{Math.round(arScale * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.6}
+                          max={1.8}
+                          step={0.05}
+                          value={arScale}
+                          onChange={(e) => setArScale(Number(e.target.value))}
+                          className="w-full accent-blush-400"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <div className="flex justify-between font-medium text-espresso-700 dark:text-ivory-200">
+                          <span>Lebar</span>
+                          <span>{Math.round(arWidth * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.7}
+                          max={1.5}
+                          step={0.05}
+                          value={arWidth}
+                          onChange={(e) => setArWidth(Number(e.target.value))}
+                          className="w-full accent-blush-400"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <div className="flex justify-between font-medium text-espresso-700 dark:text-ivory-200">
+                          <span>Posisi Atas/Bawah</span>
+                          <span>{arOffsetY > 0 ? `+${arOffsetY}` : arOffsetY}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-100}
+                          max={100}
+                          step={5}
+                          value={arOffsetY}
+                          onChange={(e) => setArOffsetY(Number(e.target.value))}
+                          className="w-full accent-blush-400"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <div className="flex justify-between font-medium text-espresso-700 dark:text-ivory-200">
+                          <span>Transparansi</span>
+                          <span>{Math.round(arOpacity * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={1}
+                          step={0.05}
+                          value={arOpacity}
+                          onChange={(e) => setArOpacity(Number(e.target.value))}
+                          className="w-full accent-blush-400"
+                        />
+                      </label>
+                    </div>
                     <div className="flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
@@ -523,6 +608,18 @@ export function VirtualTryOnModal({
                       >
                         <Camera className="h-3.5 w-3.5" />
                         {t('vto.snapshotBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setArScale(1);
+                          setArWidth(1);
+                          setArOffsetY(0);
+                          setArOpacity(0.95);
+                        }}
+                        className="btn-secondary px-3 py-2 text-xs"
+                      >
+                        Reset
                       </button>
                       <button
                         type="button"
